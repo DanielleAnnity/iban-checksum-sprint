@@ -3,12 +3,15 @@
 Run with Node 22 as `node main.ts`. The program reads the only LF-terminated
 UTF-8 file in /input and writes the matching .out file in /output.
 
-Spaces are ignored. The first two ASCII letters determine the country code,
-and the next two bytes must be digits. A table combines two body bytes at
-a time. Each entry stores the number of non-space characters, the decimal
-place multiplier modulo 97 and the value modulo 97. A zero entry signals
-an invalid byte or a line boundary. A trailing single byte uses the same
-table padded with a space.
+After skipping spaces, the first four symbols are packed into six bits each.
+The first two must be ASCII letters for the country code to be reported.
+The next two must be digits for the checksum to be accepted.
+
+The body is read two bytes at a time. Each table entry packs a residue,
+a decimal multiplier modulo 97, a character count and a line-end marker.
+An invalid pair adds 64 to the count so it can never satisfy the length
+test. LF in the first position consumes just one byte. LF in the second
+position completes the pair as if a space followed the first byte.
 
 The rotated prefix always has six decimal digits after expansion, so its
 multiplier is 10^6 mod 97 = 27. No country registry is required.
