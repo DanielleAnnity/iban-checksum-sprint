@@ -26,45 +26,52 @@ for (let a = 32; a <= 122; a++) {
 function solve(s, out) {
   let p = 0, q = 0
   while (p < s.length) {
-    let a, b, c, d
-    do a = s[p++]; while (a === 32)
-    b = c = d = 10
-    if (a !== 10) do b = s[p++]; while (b === 32)
-    if (b !== 10) do c = s[p++]; while (c === 32)
-    if (c !== 10) do d = s[p++]; while (d === 32)
-    a = val[a]
-    b = val[b]
+    // Leave LF unconsumed even on a short prefix. The common layout
+    // has no spaces between the four prefix characters.
+    while (s[p] === 32) p++
+    let a = val[s[p]]
+    if (s[p] !== 10) p++
+    while (s[p] === 32) p++
+    let b = val[s[p]]
     let ok = false
     if (a < 10 || b < 10) {
       a = b = 33 // XX
-    } else if ((c-48 >>> 0) < 10 && (d-48 >>> 0) < 10) {
-      let r = 0, n = 4
-      for (;;) {
-        const u = s[p], v = s[p+1]
-        const k = pair[u*256+v]
-        if (!k) {
-          // A final unpaired character is equivalent to a space-padded pair.
-          if (u !== 10) {
-            if (v !== 10 || val[u] < 0) break
-            const t = pair[u*256+32]
-            r = r * (t >> 8 & 255) + (t & 255)
-            n += t >> 16
-            p++
+    } else {
+      p++
+      while (s[p] === 32) p++
+      const tens = (s[p] - 48) >>> 0
+      if (tens < 10) {
+        p++
+        while (s[p] === 32) p++
+        const units = (s[p] - 48) >>> 0
+        if (units < 10) {
+          p++
+          let length = 4
+          let residue = 0
+          let block
+          while ((block = pair[(s[p] << 8) | s[p+1]]) !== 0) {
+            length += block >>> 16
+            residue = (residue * ((block >>> 8) & 255) + (block & 255)) % 97
+            p += 2
           }
-          // The prefix expands to exactly six decimal digits.
-          ok = n >= 15 && n <= 34 &&
-            (r * 27 + a*10000 + b*100 + c*10 + d - 528) % 97 === 1
-          break
+          // Treat an odd trailing byte as a pair padded with one space.
+          if (s[p] !== 10 && s[p+1] === 10) {
+            const tail = pair[(s[p] << 8) | 32]
+            if (tail) {
+              length += tail >>> 16
+              residue = residue * ((tail >>> 8) & 255) + (tail & 255)
+              p++
+            }
+          }
+          if (s[p] === 10 && length >= 15 && length <= 34) {
+            const prefix = a * 10000 + b * 100 + tens * 10 + units
+            ok = (residue * 27 + prefix) % 97 === 1
+          }
         }
-        n += k >> 16
-        r = (r * (k >> 8 & 255) + (k & 255)) % 97
-        p += 2
       }
     }
-    if (d !== 10) {
-      while (s[p] !== 10) p++
-      p++
-    }
+    while (p < s.length && s[p] !== 10) p++
+    p++
     out[q++] = a+55
     out[q++] = b+55
     out[q++] = 32
