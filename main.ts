@@ -1,6 +1,8 @@
 const fs = require('node:fs')
-const name = fs.readdirSync('/input')[0]
-const src = fs.readFileSync('/input/' + name)
+const input = process.env.MAKEFUN_INPUT_DIR || '/input'
+const output = process.env.MAKEFUN_OUTPUT_DIR || '/output'
+const name = fs.readdirSync(input)[0]
+const src = fs.readFileSync(input + '/' + name)
 const dst = Buffer.allocUnsafe(src.length * 11)
 
 // A pair appends zero to four decimal digits. Pack its residue,
@@ -79,4 +81,4 @@ function solve(s, out) {
   }
   return out.subarray(0,q)
 }
-fs.writeFileSync('/output/' + name.slice(0,-3) + '.out', solve(src,dst))
+fs.writeFileSync(output + '/' + name.slice(0,-3) + '.out', solve(src,dst))
