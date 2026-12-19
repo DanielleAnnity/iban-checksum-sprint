@@ -13,7 +13,15 @@ for (let pos = 0; pos < size;) {
 }
 fs.closeSync(fd)
 src[size] = 0
-const dst = Buffer.allocUnsafe(size * 11)
+// Even a blank line produces 11 bytes. Flush complete answers in batches
+// instead of reserving eleven times the entire input size.
+const dst = Buffer.allocUnsafe(Math.min(size * 11, 2 << 20))
+const target = output + '/' + name.slice(0,-3) + '.out'
+let flag = 'w'
+function flush(count) {
+  fs.writeFileSync(target, dst.subarray(0, count), { flag })
+  flag = 'a'
+}
 
 // Low to high bytes: residue, multiplier, length and end-of-line advance.
 // An illegal pair adds 64 to the length, permanently exceeding the limit.
@@ -28,7 +36,8 @@ for (let a = 32; a <= 122; a++) {
   for (let b = 32; b <= 122; b++) {
     if (val[b] === 36) continue
     const y = b === 32 ? 1 : val[b] < 10 ? 10 : 100
-    pair[a*256+b] = ((a !== 32) + (b !== 32)) << 16 |
+    // Little-endian loads put the earlier character in the low byte.
+    pair[a+b*256] = ((a !== 32) + (b !== 32)) << 16 |
       (x*y % 97) << 8 | (val[a]*y + val[b]) % 97
   }
 }
@@ -36,13 +45,14 @@ for (let a = 32; a <= 122; a++) {
 // A second-byte LF acts like a trailing space. A first-byte LF always
 // wins, including for two consecutive LFs, and consumes only one byte.
 for (let c = 0; c < 256; c++) {
-  pair[c*256+10] = pair[c*256+32] | (2 << 24)
+  pair[c+10*256] = pair[c+32*256] | (2 << 24)
 }
-pair.fill((1 << 24) | 256, 10*256, 11*256)
+for (let c = 0; c < 256; c++) pair[10+c*256] = (1 << 24) | 256
 
 function solve(s, out) {
   const bytes = new DataView(s.buffer, s.byteOffset, s.length)
   const result = new DataView(out.buffer, out.byteOffset, out.length)
+  const lastStart = out.length - 11
   let p = 0, q = 0
   while (p < size) {
     // The leading bit reaches bit 24 after four non-space symbols.
@@ -57,20 +67,29 @@ function solve(s, out) {
     const tens = (h >> 6) & 63, units = h & 63
     let r = 0, length = 4, block
     do {
-      block = pair[bytes.getUint16(p)]
+      block = pair[bytes.getUint16(p, true)]
       p += 2
       length += (block >> 16) & 255
-      r = (r * ((block >> 8) & 255) + (block & 255)) % 97
+      // 2^24 = -1 (mod 97). Subtract the signed high byte to keep
+      // the same residue. The largest pair multiplier is 30.
+      const folded = (r & 0xffffff) - (r >> 24)
+      r = Math.imul(folded, (block >> 8) & 255) + (block & 255)
     } while (block < (1 << 24))
     p += (block >> 24) - 2
 
     const country = (a >= 10) & (a < 36) & (b >= 10) & (b < 36)
     const prefix = a*10000 + b*100 + tens*10 + units
+    // 27*18 = 1 (mod 97), so 27*r + prefix = 1 iff the following
+    // sum is divisible by 97. Adding 96 instead of -1 keeps it positive.
     const valid = country & (tens < 10) & (units < 10) &
-      (length >= 15) & (length <= 34) & ((r*27 + prefix) % 97 === 1)
+      (length >= 15) & (length <= 34) & ((r + (prefix+96)*18) % 97 === 0)
 
     // Write "CC IN" or "XX IN". For valid lines the common "VALID\n"
     // suffix overlaps the two bytes of "IN".
+    if (q > lastStart) {
+      flush(q)
+      q = 0
+    }
     result.setUint32(q, country ? ((a+55)<<24 | (b+55)<<16 | 0x2049) : 0x58582049)
     result.setUint8(q+4, 78)
     q += 11 - 2*valid
@@ -79,5 +98,4 @@ function solve(s, out) {
   }
   return q
 }
-const used = solve(src, dst)
-fs.writeFileSync(output + '/' + name.slice(0,-3) + '.out', dst.subarray(0, used))
+flush(solve(src, dst))
